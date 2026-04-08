@@ -2,30 +2,22 @@ import SwiftUI
 
 @main
 struct WhatsTheDateApp: App {
-    var body: some Scene {
-        MenuBarExtra {
-            ContentView()
-        } label: {
-            // Explicitly providing the Image and Text ensures both are displayed
-            Image(systemName: "calendar")
-            Text(getMenuBarTitleDateString())
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
+    // This maintains the reference to your controller so it doesn't get deleted from memory.
+    // Using @State ensures SwiftUI manages the lifecycle of this object.
+    @State private var statusBarController: StatusBarController?
 
-// Helper for formatted menu bar date title
-fileprivate func getMenuBarTitleDateString() -> String {
-    let date = Date()
-    let formatter = DateFormatter()
-    formatter.locale = Locale.current
-    
-    // Format breakdown:
-    // "d"    -> Day of month (e.g., 5)
-    // "MMMM" -> Full month name (e.g., March)
-    // "EEEE" -> Full weekday name (e.g., Thursday)
-    formatter.dateFormat = "d MMMM EEEE"
-    
-    return formatter.string(from: date)
+    init() {
+        // Since @State properties cannot be assigned directly in init() without the underscore,
+        // we use the State(wrappedValue:) initializer to set up the controller.
+        _statusBarController = State(wrappedValue: StatusBarController())
+    }
+
+    var body: some Scene {
+        // Settings scene is a hidden scene that doesn't create a dock icon or main window,
+        // which is ideal for apps that live primarily in the menu bar.
+        Settings {
+            EmptyView()
+        }
+    }
 }
 
