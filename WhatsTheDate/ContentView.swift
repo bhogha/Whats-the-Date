@@ -8,8 +8,11 @@ struct ContentView: View {
     // State to track the reference date for the displayed month
     @State private var referenceDate: Date = Date()
     
-    // Track the currently selected date for showing details (Optional now)
+    // Track the currently selected date for showing details
     @State private var selectedDate: Date? = nil
+    
+    // Track "Today" as state so the UI updates at midnight
+    @State private var today: Date = Date()
     
     // EventKit State
     @State private var eventStore = EKEventStore()
@@ -18,7 +21,6 @@ struct ContentView: View {
     
     @Environment(\.openURL) var openURL
     
-    private var today: Date { Date() }
     private let softBlue = Color(red: 0.4, green: 0.6, blue: 0.9)
     
     // Capitalized weekday headers
@@ -77,7 +79,6 @@ struct ContentView: View {
                                 let date = days[index]
                                 let dayNum = calendar.component(.day, from: date)
                                 let isToday = calendar.isDate(date, inSameDayAs: today)
-                                // Check selection safely
                                 let isSelected = selectedDate != nil && calendar.isDate(date, inSameDayAs: selectedDate!)
                                 let isCurrentMonth = calendar.isDate(date, equalTo: referenceDate, toGranularity: .month)
                                 
@@ -85,7 +86,6 @@ struct ContentView: View {
                                 let hasEvent = eventsByDate[dayStart]?.isEmpty == false
                                 
                                 Button(action: {
-                                    // Toggle selection: if clicking same day, deselect it.
                                     if let current = selectedDate, calendar.isDate(current, inSameDayAs: date) {
                                         selectedDate = nil
                                     } else {
@@ -93,24 +93,20 @@ struct ContentView: View {
                                     }
                                 }) {
                                     ZStack {
-                                        // Background for selection
                                         if isSelected {
                                             Circle()
                                                 .fill(Color.blue.opacity(0.2))
                                                 .frame(width: 26, height: 26)
                                         }
                                         
-                                        // Day Number
                                         Text("\(dayNum)")
                                             .font(.system(size: 14, weight: isToday ? .heavy : .regular))
                                             .foregroundColor(
                                                 isToday ? softBlue : (isCurrentMonth ? .primary : .gray.opacity(0.5))
                                             )
                                             .frame(width: 22, height: 22)
-                                            // Today circle background
                                             .background(isToday ? Circle().stroke(softBlue, lineWidth: 2) : nil)
                                         
-                                        // Event Dot
                                         if hasEvent {
                                             Circle()
                                                 .fill(isToday ? softBlue : Color.primary.opacity(0.7))
@@ -143,7 +139,6 @@ struct ContentView: View {
                         
                         ForEach(events, id: \.eventIdentifier) { event in
                             Button(action: {
-                                // Launch Calendar app
                                 if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
                                     NSWorkspace.shared.open(appURL)
                                 }
@@ -194,7 +189,7 @@ struct ContentView: View {
             HStack {
                 Button(action: {
                     referenceDate = calendar.date(byAdding: .month, value: -1, to: referenceDate) ?? referenceDate
-                    selectedDate = nil // Reset selection on month change
+                    selectedDate = nil
                 }) {
                     Image(systemName: "chevron.left")
                 }
@@ -214,7 +209,8 @@ struct ContentView: View {
                 
                 Button(action: {
                     referenceDate = Date()
-                    selectedDate = nil // Reset selection on Today click
+                    today = Date()
+                    selectedDate = nil
                 }) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -245,7 +241,7 @@ struct ContentView: View {
                 
                 Button(action: {
                     referenceDate = calendar.date(byAdding: .month, value: 1, to: referenceDate) ?? referenceDate
-                    selectedDate = nil // Reset selection on month change
+                    selectedDate = nil
                 }) {
                     Image(systemName: "chevron.right")
                 }
@@ -261,43 +257,39 @@ struct ContentView: View {
         .onChange(of: referenceDate) {
             fetchEvents()
         }
+        // Update the "Today" highlight at midnight
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            today = Date()
+            fetchEvents()
+        }
     }
     
     // MARK: - Calendar Access & Fetching
     
     private func requestCalendarAccess() {
-        // Check current status first to avoid repeated prompts
         let status = EKEventStore.authorizationStatus(for: .event)
         
         switch status {
         case .authorized, .fullAccess:
             self.isAuthorized = true
             self.fetchEvents()
-            
         case .notDetermined:
-            // Only request if not determined
             if #available(macOS 14.0, *) {
                 eventStore.requestFullAccessToEvents { granted, error in
                     DispatchQueue.main.async {
                         self.isAuthorized = granted
-                        if granted {
-                            self.fetchEvents()
-                        }
+                        if granted { self.fetchEvents() }
                     }
                 }
             } else {
                 eventStore.requestAccess(to: .event) { granted, error in
                     DispatchQueue.main.async {
                         self.isAuthorized = granted
-                        if granted {
-                            self.fetchEvents()
-                        }
+                        if granted { self.fetchEvents() }
                     }
                 }
             }
-            
         default:
-            // Denied or restricted
             self.isAuthorized = false
         }
     }
@@ -331,7 +323,6 @@ struct ContentView: View {
                 }
             }
             
-            // Sort events by start date
             for (key, value) in newEventsByDate {
                 newEventsByDate[key] = value.sorted { $0.startDate < $1.startDate }
             }
