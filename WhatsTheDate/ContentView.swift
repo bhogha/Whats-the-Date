@@ -45,9 +45,9 @@ struct ContentView: View {
         switch viewMode {
         case .month:
             let hasSelection = selectedDate != nil
-            return NSSize(width: 280, height: hasSelection ? 470 : 352)
+            return NSSize(width: 316, height: hasSelection ? 474 : 352)
         case .year:
-            return NSSize(width: 684, height: 590)
+            return NSSize(width: 684, height: 684)
         }
     }
 
@@ -66,7 +66,6 @@ struct ContentView: View {
                     calendarStore: calendarStore,
                     selectedDate: $selectedDate
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
 
             case .year:
                 YearCalendarView(
@@ -76,25 +75,15 @@ struct ContentView: View {
                     onSelectMonth: { monthDate in
                         referenceDate = monthDate
                         selectedDate = nil
-                        withAnimation(.snappy(duration: 0.22)) {
-                            viewMode = .month
-                        }
-                    },
-                    onSelectDay: { dayDate in
-                        referenceDate = dayDate
-                        selectedDate = dayDate
-                        withAnimation(.snappy(duration: 0.22)) {
-                            viewMode = .month
-                        }
+                        viewMode = .month
                     }
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
             bottomToolbar
         }
         .padding(14)
-        .frame(width: preferredPopoverSize.width)
+        .frame(width: preferredPopoverSize.width, height: preferredPopoverSize.height, alignment: .top)
         .onAppear {
             dateMonitor.refreshNow()
             calendarStore.requestAccessIfNeeded {
@@ -121,27 +110,15 @@ struct ContentView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button {
-                withAnimation(.snappy(duration: 0.22)) {
-                    viewMode = (viewMode == .month) ? .year : .month
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(headerTitle)
-                        .font(.system(size: viewMode == .year ? 18 : 15, weight: .semibold))
-                        .contentTransition(.numericText())
-                    Image(systemName: viewMode == .month ? "chevron.down" : "chevron.up")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+            Text(headerTitle)
+                .font(.system(size: viewMode == .year ? 18 : 14.5, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentTransition(.numericText())
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(viewMode == .month ? "Show Year View" : "Show Month View")
 
-            Spacer()
+            Spacer(minLength: 8)
 
             AdaptiveGlassContainer(spacing: 4) {
                 HStack(spacing: 2) {
@@ -151,15 +128,15 @@ struct ContentView: View {
                 .padding(2)
                 .adaptiveGlassCapsule()
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
+        .frame(height: 28)
     }
 
     private func modeButton(title: LocalizedStringKey, mode: CalendarViewMode) -> some View {
         let isActive = viewMode == mode
         return Button {
-            withAnimation(.snappy(duration: 0.22)) {
-                viewMode = mode
-            }
+            viewMode = mode
         } label: {
             Text(title)
                 .font(.system(size: 11, weight: isActive ? .semibold : .regular))

@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld" : {
+
+    },
     "%lld days" : {
       "localizations" : {
         "tr" : {
@@ -182,6 +185,7 @@
       }
     },
     "Show Month View" : {
+      "extractionState" : "stale",
       "localizations" : {
         "tr" : {
           "stringUnit" : {
@@ -192,6 +196,7 @@
       }
     },
     "Show Year View" : {
+      "extractionState" : "stale",
       "localizations" : {
         "tr" : {
           "stringUnit" : {

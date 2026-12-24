@@ -129,13 +129,10 @@ final class CalendarStore {
     }
 
     func openCalendarApp(at date: Date? = nil) {
-        if let date,
-           let url = URL(string: "calshow:\(date.timeIntervalSinceReferenceDate)") {
-            NSWorkspace.shared.open(url)
-            return
-        }
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
-            NSWorkspace.shared.open(appURL)
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
         }
     }
 

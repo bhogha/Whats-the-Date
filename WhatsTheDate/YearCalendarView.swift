@@ -1,15 +1,14 @@
 import Foundation
 import SwiftUI
 
-/// Displays all 365/366 days of a year split cleanly into 12 months (3×4 grid).
+/// Displays all 365/366 days of a year split cleanly into 12 clickable month cards (3×4 grid).
 struct YearCalendarView: View {
     let year: Int
     let dateMonitor: DateMonitor
     let calendarStore: CalendarStore
     let onSelectMonth: (Date) -> Void
-    let onSelectDay: (Date) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     private var calendar: Calendar {
         dateMonitor.calendar
@@ -38,7 +37,7 @@ struct YearCalendarView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(yearSummaryText)
                     .font(.system(size: 11.5, weight: .medium))
@@ -48,7 +47,7 @@ struct YearCalendarView: View {
             }
             .padding(.horizontal, 4)
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(1...12, id: \.self) { month in
                     MiniMonthView(
                         year: year,
@@ -57,10 +56,8 @@ struct YearCalendarView: View {
                         calendar: calendar,
                         locale: dateMonitor.currentLocale,
                         weekdayInitials: weekdayInitials,
-                        dateMonitor: dateMonitor,
                         calendarStore: calendarStore,
-                        onSelectMonth: onSelectMonth,
-                        onSelectDay: onSelectDay
+                        onSelectMonth: onSelectMonth
                     )
                 }
             }
@@ -75,12 +72,10 @@ private struct MiniMonthView: View {
     let calendar: Calendar
     let locale: Locale
     let weekdayInitials: [String]
-    let dateMonitor: DateMonitor
     let calendarStore: CalendarStore
     let onSelectMonth: (Date) -> Void
-    let onSelectDay: (Date) -> Void
 
-    @State private var isHeaderHovered = false
+    @State private var isHovered = false
 
     private var monthStart: Date {
         calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? today
@@ -117,94 +112,97 @@ private struct MiniMonthView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                onSelectMonth(monthStart)
-            } label: {
+        Button {
+            onSelectMonth(monthStart)
+        } label: {
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text(monthName)
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(isCurrentMonth ? Color.accentColor : Color.primary)
-                    .padding(.horizontal, 3)
+                    .foregroundStyle((isCurrentMonth || isHovered) ? Color.accentColor : Color.primary)
+                    .padding(.horizontal, 2)
                     .padding(.vertical, 1)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(isHeaderHovered ? Color.primary.opacity(0.08) : Color.clear)
-                    )
-            }
-            .buttonStyle(.plain)
-            .onHover { isHeaderHovered = $0 }
-            .help("Open Month View")
 
-            // Weekday initials
-            HStack(spacing: 2) {
-                ForEach(Array(weekdayInitials.enumerated()), id: \.offset) { _, symbol in
-                    Text(symbol.uppercased(with: locale))
-                        .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundStyle(.secondary.opacity(0.75))
-                        .frame(maxWidth: .infinity)
+                // Weekday initials
+                HStack(spacing: 2) {
+                    ForEach(Array(weekdayInitials.enumerated()), id: \.offset) { _, symbol in
+                        Text(symbol.uppercased(with: locale))
+                            .font(.system(size: 7.5, weight: .semibold))
+                            .foregroundStyle(.secondary.opacity(0.75))
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-            }
 
-            // Days (6 rows × 7 cols)
-            let slots = daySlots
-            VStack(spacing: 1.5) {
-                ForEach(0..<6, id: \.self) { row in
-                    HStack(spacing: 2) {
-                        ForEach(0..<7, id: \.self) { col in
-                            let index = row * 7 + col
-                            if let date = slots[index] {
-                                miniDayCell(for: date)
-                            } else {
-                                Color.clear
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 15)
+                // Days (6 rows × 7 cols) — display only, whole month card is clickable
+                let slots = daySlots
+                VStack(spacing: 1) {
+                    ForEach(0..<6, id: \.self) { row in
+                        HStack(spacing: 2) {
+                            ForEach(0..<7, id: \.self) { col in
+                                let index = row * 7 + col
+                                if let date = slots[index] {
+                                    miniDayCell(for: date)
+                                } else {
+                                    Color.clear
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 13.5)
+                                }
                             }
                         }
                     }
                 }
             }
+            .padding(6)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        isHovered
+                            ? Color.accentColor.opacity(0.16)
+                            : (isCurrentMonth ? Color.accentColor.opacity(0.06) : Color.primary.opacity(0.03))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isHovered ? Color.accentColor.opacity(0.5) : Color.clear,
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isCurrentMonth ? Color.accentColor.opacity(0.06) : Color.primary.opacity(0.03))
-        )
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.14)) {
+                isHovered = hovering
+            }
+        }
+        .help("Open Month View")
     }
 
     private func miniDayCell(for date: Date) -> some View {
         let dayNum = calendar.component(.day, from: date)
         let isToday = calendar.isDate(date, inSameDayAs: today)
         let hasEvent = calendarStore.hasEvents(on: date, calendar: calendar)
-        let info = dateMonitor.dayOfYearInfo(for: date)
-        let tooltip = "\(date.formatted(date: .abbreviated, time: .omitted)) · \(info.dayOfYear)/\(info.totalDays)"
 
-        return Button {
-            onSelectDay(date)
-        } label: {
-            ZStack {
-                if isToday {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 15, height: 15)
-                }
-
-                Text("\(dayNum)")
-                    .font(.system(size: 8.5, weight: isToday ? .bold : .regular))
-                    .foregroundStyle(isToday ? Color.white : Color.primary)
-                    .monospacedDigit()
-
-                if hasEvent && !isToday {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.85))
-                        .frame(width: 2.5, height: 2.5)
-                        .offset(y: 6.5)
-                }
+        return ZStack {
+            if isToday {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 13.5, height: 13.5)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 15)
-            .contentShape(.rect)
+
+            Text("\(dayNum)")
+                .font(.system(size: 8.5, weight: isToday ? .bold : .regular))
+                .foregroundStyle(isToday ? Color.white : Color.primary)
+                .monospacedDigit()
+
+            if hasEvent && !isToday {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.85))
+                    .frame(width: 2.2, height: 2.2)
+                    .offset(y: 5.8)
+            }
         }
-        .buttonStyle(.plain)
-        .help(tooltip)
+        .frame(maxWidth: .infinity)
+        .frame(height: 13.5)
     }
 }
