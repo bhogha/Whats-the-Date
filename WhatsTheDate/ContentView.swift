@@ -1,344 +1,304 @@
-import SwiftUI
 import AppKit
-import EventKit
+import Foundation
+import ServiceManagement
+import SwiftUI
+
+enum CalendarViewMode: String, CaseIterable, Identifiable {
+    case month
+    case year
+
+    var id: String { rawValue }
+}
 
 struct ContentView: View {
-    private let calendar = Calendar(identifier: .iso8601)
-    
-    // State to track the reference date for the displayed month
+    let dateMonitor: DateMonitor
+    let calendarStore: CalendarStore
+    let onPreferredSizeChange: (NSSize) -> Void
+
+    @State private var viewMode: CalendarViewMode = .month
     @State private var referenceDate: Date = Date()
-    
-    // Track the currently selected date for showing details (Optional now)
     @State private var selectedDate: Date? = nil
-    
-    // EventKit State
-    @State private var eventStore = EKEventStore()
-    @State private var eventsByDate: [Date: [EKEvent]] = [:]
-    @State private var isAuthorized = false
-    
-    @Environment(\.openURL) var openURL
-    
-    private var today: Date { Date() }
-    private let softBlue = Color(red: 0.4, green: 0.6, blue: 0.9)
-    
-    // Capitalized weekday headers
-    private var weekdaySymbols: [String] {
-        let symbols = calendar.shortWeekdaySymbols
-        if symbols.count == 7 {
-            var rotated = Array(symbols.dropFirst()) // Mon...Sat
-            rotated.append(symbols.first!) // Sun
-            return rotated.map { $0.capitalized }
-        }
-        return symbols.map { $0.capitalized }
+    @State private var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
+
+    private var calendar: Calendar {
+        dateMonitor.calendar
     }
-    
-    private var calendarGridDays: [Date] {
-        let components = calendar.dateComponents([.year, .month], from: referenceDate)
-        guard let startOfMonth = calendar.date(from: components) else { return [] }
-        
-        let weekday = calendar.component(.weekday, from: startOfMonth)
-        let daysFromPrevMonth = (weekday + 5) % 7
-        
-        guard let startOfGrid = calendar.date(byAdding: .day, value: -daysFromPrevMonth, to: startOfMonth) else { return [] }
-        
-        return (0..<42).compactMap { dayOffset in
-            calendar.date(byAdding: .day, value: dayOffset, to: startOfGrid)
+
+    private var currentYear: Int {
+        calendar.component(.year, from: referenceDate)
+    }
+
+    private var headerTitle: String {
+        switch viewMode {
+        case .month:
+            let formatter = DateFormatter()
+            formatter.locale = dateMonitor.currentLocale
+            formatter.calendar = calendar
+            formatter.setLocalizedDateFormatFromTemplate("MMMM y")
+            return formatter.string(from: referenceDate).capitalized(with: dateMonitor.currentLocale)
+        case .year:
+            return String(currentYear)
         }
     }
-    
-    // Helper to format event time
-    private func formatEventTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+
+    private var preferredPopoverSize: NSSize {
+        switch viewMode {
+        case .month:
+            let hasSelection = selectedDate != nil
+            return NSSize(width: 280, height: hasSelection ? 470 : 352)
+        case .year:
+            return NSSize(width: 684, height: 590)
+        }
     }
-    
+
     var body: some View {
         VStack(spacing: 12) {
-            // Weekday headers
-            HStack(spacing: 8) {
-                ForEach(weekdaySymbols, id: \.self) { day in
-                    Text(day)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            
-            // Days grid
-            let days = calendarGridDays
-            
-            VStack(spacing: 4) {
-                ForEach(0..<6, id: \.self) { row in
-                    HStack(spacing: 8) {
-                        ForEach(0..<7, id: \.self) { col in
-                            let index = row * 7 + col
-                            if index < days.count {
-                                let date = days[index]
-                                let dayNum = calendar.component(.day, from: date)
-                                let isToday = calendar.isDate(date, inSameDayAs: today)
-                                // Check selection safely
-                                let isSelected = selectedDate != nil && calendar.isDate(date, inSameDayAs: selectedDate!)
-                                let isCurrentMonth = calendar.isDate(date, equalTo: referenceDate, toGranularity: .month)
-                                
-                                let dayStart = calendar.startOfDay(for: date)
-                                let hasEvent = eventsByDate[dayStart]?.isEmpty == false
-                                
-                                Button(action: {
-                                    // Toggle selection: if clicking same day, deselect it.
-                                    if let current = selectedDate, calendar.isDate(current, inSameDayAs: date) {
-                                        selectedDate = nil
-                                    } else {
-                                        selectedDate = date
-                                    }
-                                }) {
-                                    ZStack {
-                                        // Background for selection
-                                        if isSelected {
-                                            Circle()
-                                                .fill(Color.blue.opacity(0.2))
-                                                .frame(width: 26, height: 26)
-                                        }
-                                        
-                                        // Day Number
-                                        Text("\(dayNum)")
-                                            .font(.system(size: 14, weight: isToday ? .heavy : .regular))
-                                            .foregroundColor(
-                                                isToday ? softBlue : (isCurrentMonth ? .primary : .gray.opacity(0.5))
-                                            )
-                                            .frame(width: 22, height: 22)
-                                            // Today circle background
-                                            .background(isToday ? Circle().stroke(softBlue, lineWidth: 2) : nil)
-                                        
-                                        // Event Dot
-                                        if hasEvent {
-                                            Circle()
-                                                .fill(isToday ? softBlue : Color.primary.opacity(0.7))
-                                                .frame(width: 3, height: 3)
-                                                .offset(y: 10)
-                                        }
-                                    }
-                                    .frame(width: 22, height: 26)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                Text("")
-                                    .frame(width: 22, height: 26)
-                            }
+            topBar
+
+            switch viewMode {
+            case .month:
+                MonthCalendarView(
+                    referenceDate: referenceDate,
+                    today: dateMonitor.currentDate,
+                    calendar: calendar,
+                    locale: dateMonitor.currentLocale,
+                    weekdaySymbols: dateMonitor.weekdaySymbols(veryShort: false),
+                    calendarStore: calendarStore,
+                    selectedDate: $selectedDate
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+
+            case .year:
+                YearCalendarView(
+                    year: currentYear,
+                    dateMonitor: dateMonitor,
+                    calendarStore: calendarStore,
+                    onSelectMonth: { monthDate in
+                        referenceDate = monthDate
+                        selectedDate = nil
+                        withAnimation(.snappy(duration: 0.22)) {
+                            viewMode = .month
+                        }
+                    },
+                    onSelectDay: { dayDate in
+                        referenceDate = dayDate
+                        selectedDate = dayDate
+                        withAnimation(.snappy(duration: 0.22)) {
+                            viewMode = .month
                         }
                     }
-                }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
-            
-            // Selected Day Events List
-            if let selected = selectedDate {
-                let selectedDayStart = calendar.startOfDay(for: selected)
-                if let events = eventsByDate[selectedDayStart], !events.isEmpty {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(selected.formatted(date: .abbreviated, time: .omitted))
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(.secondary)
-                        
-                        ForEach(events, id: \.eventIdentifier) { event in
-                            Button(action: {
-                                // Launch Calendar app
-                                if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
-                                    NSWorkspace.shared.open(appURL)
-                                }
-                            }) {
-                                HStack {
-                                    Circle()
-                                        .fill(Color(nsColor: event.calendar.color))
-                                        .frame(width: 6, height: 6)
-                                    
-                                    Text(event.title)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                        .font(.system(size: 11))
-                                    
-                                    Spacer()
-                                    
-                                    if !event.isAllDay {
-                                        Text(formatEventTime(event.startDate))
-                                            .font(.system(size: 10))
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                } else {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(selected.formatted(date: .abbreviated, time: .omitted))
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(.secondary)
-                        Text("No events")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                }
-            }
-            
-            Divider()
-            
-            // Feature Toolbar
-            HStack {
-                Button(action: {
-                    referenceDate = calendar.date(byAdding: .month, value: -1, to: referenceDate) ?? referenceDate
-                    selectedDate = nil // Reset selection on month change
-                }) {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(.plain)
-                
-                Spacer()
-                
-                Button(action: {
-                    NSApplication.shared.terminate(nil)
-                }) {
-                    Image(systemName: "power")
-                }
-                .buttonStyle(.plain)
-                .help("Quit App")
-                
-                Spacer()
-                
-                Button(action: {
-                    referenceDate = Date()
-                    selectedDate = nil // Reset selection on Today click
-                }) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(Color.primary, lineWidth: 1.5)
-                            .frame(width: 20, height: 20)
-                        
-                        Text("\(calendar.component(.day, from: today))")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.primary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Go to Today")
-                
-                Spacer()
-                
-                Button(action: {
-                    if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
-                        NSWorkspace.shared.open(appURL)
-                    }
-                }) {
-                    Image(systemName: "calendar")
-                }
-                .buttonStyle(.plain)
-                .help("Open Calendar")
-                
-                Spacer()
-                
-                Button(action: {
-                    referenceDate = calendar.date(byAdding: .month, value: 1, to: referenceDate) ?? referenceDate
-                    selectedDate = nil // Reset selection on month change
-                }) {
-                    Image(systemName: "chevron.right")
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
+
+            bottomToolbar
         }
-        .padding(12)
-        .frame(width: 220)
+        .padding(14)
+        .frame(width: preferredPopoverSize.width)
         .onAppear {
-            requestCalendarAccess()
+            dateMonitor.refreshNow()
+            calendarStore.requestAccessIfNeeded {
+                reloadEvents()
+            }
+            onPreferredSizeChange(preferredPopoverSize)
+        }
+        .onChange(of: viewMode) {
+            reloadEvents()
+            onPreferredSizeChange(preferredPopoverSize)
         }
         .onChange(of: referenceDate) {
-            fetchEvents()
+            reloadEvents()
+        }
+        .onChange(of: selectedDate) {
+            onPreferredSizeChange(preferredPopoverSize)
+        }
+        .onChange(of: dateMonitor.todayStart) {
+            reloadEvents()
         }
     }
-    
-    // MARK: - Calendar Access & Fetching
-    
-    private func requestCalendarAccess() {
-        // Check current status first to avoid repeated prompts
-        let status = EKEventStore.authorizationStatus(for: .event)
-        
-        switch status {
-        case .authorized, .fullAccess:
-            self.isAuthorized = true
-            self.fetchEvents()
-            
-        case .notDetermined:
-            // Only request if not determined
-            if #available(macOS 14.0, *) {
-                eventStore.requestFullAccessToEvents { granted, error in
-                    DispatchQueue.main.async {
-                        self.isAuthorized = granted
-                        if granted {
-                            self.fetchEvents()
-                        }
+
+    // MARK: - Top Navigation (Liquid Glass)
+
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    viewMode = (viewMode == .month) ? .year : .month
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(headerTitle)
+                        .font(.system(size: viewMode == .year ? 18 : 15, weight: .semibold))
+                        .contentTransition(.numericText())
+                    Image(systemName: viewMode == .month ? "chevron.down" : "chevron.up")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help(viewMode == .month ? "Show Year View" : "Show Month View")
+
+            Spacer()
+
+            AdaptiveGlassContainer(spacing: 4) {
+                HStack(spacing: 2) {
+                    modeButton(title: "Month", mode: .month)
+                    modeButton(title: "Year", mode: .year)
+                }
+                .padding(2)
+                .adaptiveGlassCapsule()
+            }
+        }
+    }
+
+    private func modeButton(title: LocalizedStringKey, mode: CalendarViewMode) -> some View {
+        let isActive = viewMode == mode
+        return Button {
+            withAnimation(.snappy(duration: 0.22)) {
+                viewMode = mode
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(isActive ? .primary : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background {
+                    if isActive {
+                        Capsule()
+                            .fill(Color.accentColor.opacity(0.22))
                     }
                 }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Bottom Action Bar (Liquid Glass)
+
+    private var bottomToolbar: some View {
+        AdaptiveGlassContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    Button {
+                        stepPeriod(by: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help(viewMode == .month ? "Previous Month" : "Previous Year")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            referenceDate = dateMonitor.currentDate
+                            selectedDate = nil
+                        }
+                    } label: {
+                        Text("Today")
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Go to Today")
+
+                    Button {
+                        stepPeriod(by: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help(viewMode == .month ? "Next Month" : "Next Year")
+                }
+                .padding(.horizontal, 4)
+                .adaptiveGlassCapsule()
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Button {
+                        calendarStore.openCalendarApp(at: selectedDate ?? dateMonitor.currentDate)
+                    } label: {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(width: 26, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Calendar")
+
+                    Menu {
+                        Toggle("Launch at Login", isOn: Binding(
+                            get: { launchAtLogin },
+                            set: { newValue in
+                                setLaunchAtLogin(newValue)
+                            }
+                        ))
+
+                        if calendarStore.accessState == .denied {
+                            Button("Calendar Privacy Settings…") {
+                                calendarStore.openSystemCalendarSettings()
+                            }
+                        }
+
+                        Divider()
+
+                        Button("Quit Whats the Date") {
+                            NSApplication.shared.terminate(nil)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 12, weight: .medium))
+                            .frame(width: 26, height: 24)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 26, height: 24)
+                    .help("More Options")
+                }
+                .padding(.horizontal, 4)
+                .adaptiveGlassCapsule()
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func stepPeriod(by delta: Int) {
+        let component: Calendar.Component = (viewMode == .month) ? .month : .year
+        withAnimation(.snappy(duration: 0.2)) {
+            if let next = calendar.date(byAdding: component, value: delta, to: referenceDate) {
+                referenceDate = next
+                selectedDate = nil
+            }
+        }
+    }
+
+    private func reloadEvents() {
+        switch viewMode {
+        case .month:
+            calendarStore.loadEvents(forMonthContaining: referenceDate, calendar: calendar)
+        case .year:
+            calendarStore.loadEvents(forYear: currentYear, calendar: calendar)
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
             } else {
-                eventStore.requestAccess(to: .event) { granted, error in
-                    DispatchQueue.main.async {
-                        self.isAuthorized = granted
-                        if granted {
-                            self.fetchEvents()
-                        }
-                    }
-                }
+                try SMAppService.mainApp.unregister()
             }
-            
-        default:
-            // Denied or restricted
-            self.isAuthorized = false
-        }
-    }
-    
-    private func fetchEvents() {
-        guard isAuthorized else { return }
-        
-        let days = calendarGridDays
-        guard let start = days.first, let end = days.last else { return }
-        
-        let startOfDay = calendar.startOfDay(for: start)
-        guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end)) else { return }
-        
-        DispatchQueue.global(qos: .userInitiated).async {
-            let predicate = self.eventStore.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: nil)
-            let events = self.eventStore.events(matching: predicate)
-            
-            var newEventsByDate: [Date: [EKEvent]] = [:]
-            
-            for event in events {
-                let eventStart = self.calendar.startOfDay(for: event.startDate)
-                let eventEnd = self.calendar.startOfDay(for: event.endDate)
-                
-                var current = eventStart
-                while current <= eventEnd {
-                    if current >= startOfDay && current < endOfDay {
-                        newEventsByDate[current, default: []].append(event)
-                    }
-                    guard let next = self.calendar.date(byAdding: .day, value: 1, to: current) else { break }
-                    current = next
-                }
-            }
-            
-            // Sort events by start date
-            for (key, value) in newEventsByDate {
-                newEventsByDate[key] = value.sorted { $0.startDate < $1.startDate }
-            }
-            
-            DispatchQueue.main.async {
-                self.eventsByDate = newEventsByDate
-            }
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        } catch {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 }

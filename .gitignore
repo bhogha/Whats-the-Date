@@ -1,11 +1,27 @@
-
+# Xcode
 Build/
+build/
+DerivedData/
 *.xcresult
+*.ipa
+*.xcarchive
+*.dSYM.zip
+*.dSYM
+
+# User-specific Xcode state (may contain local usernames/paths)
 xcuserdata/
 *.xcuserstate
 *.xcuserdatad/
+project.xcworkspace/xcuserdata/
 
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# macOS & Packaging
 .DS_Store
 **/.DS_Store
+*.dmg
+*.zip
 OpenQuickly-ReferencedFrameworks.index-v1
 CompilationCache.noindex/
