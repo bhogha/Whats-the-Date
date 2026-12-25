@@ -180,7 +180,9 @@ final class CalendarStore {
             )
 
             let eventStart = calendar.startOfDay(for: event.startDate)
-            let eventEnd = calendar.startOfDay(for: event.endDate)
+            // An event ending exactly at midnight belongs to the day before, not the new day.
+            let lastMoment = max(event.startDate, event.endDate.addingTimeInterval(-1))
+            let eventEnd = calendar.startOfDay(for: lastMoment)
             var cursor = max(eventStart, start)
             let lastDay = min(eventEnd, end)
 
